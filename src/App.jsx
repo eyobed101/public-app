@@ -8,6 +8,7 @@ import PaymentProof from './pages/PaymentProof';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import MyBookings from './pages/MyBookings';
+import PaymentCallback from './pages/PaymentCallback';
 
 
 function App() {
@@ -23,6 +24,7 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/my-bookings" element={<MyBookings />} />
+          <Route path="/payment/callback" element={<PaymentCallback />} />
         </Route>
 
       </Routes>

@@ -11,6 +11,7 @@ const Booking = () => {
     const [selected, setSelected] = useState([]);
     const [loading, setLoading] = useState(true);
     const [busInfo, setBusInfo] = useState(null);
+    const [paymentMethod, setPaymentMethod] = useState('manual'); // 'manual' or 'chapa'
 
     useEffect(() => {
         const fetchDetails = async () => {
@@ -57,6 +58,7 @@ const Booking = () => {
         if (selected.length === 0) return toast.error('Please select at least one seat');
 
         try {
+            // 1. Create Booking
             const res = await axios.post('http://localhost:3000/api/booking', {
                 passengerId: passenger.id,
                 scheduleId,
@@ -65,8 +67,53 @@ const Booking = () => {
             }, {
                 headers: { Authorization: `Bearer ${token}` }
             });
-            toast.success('Successfully reserved! Please share payment proof.');
-            navigate(`/payment-proof/${res.data.bookingId}`);
+
+            if (paymentMethod === 'manual') {
+                toast.success('Successfully reserved! Please share payment proof.');
+                navigate(`/payment-proof/${res.data.bookingId}`);
+            } else if (paymentMethod === 'chapa') {
+                // 2. Initialize Chapa Payment
+                const totalAmount = selected.length * (busInfo?.price || 100);
+                const tx_ref = `TRIP-${res.data.bookingId}-${Date.now()}`;
+
+                try {
+                    const paymentPayload = {
+                        amount: totalAmount,
+                        email: passenger.email || 'no-email@tripways.com',
+                        first_name: passenger.first_name || 'Passenger',
+                        last_name: passenger.last_name || 'Name',
+                        phone_number: passenger.phone_number || '0900000000',
+                        tx_ref: tx_ref,
+                        return_url: `http://localhost:5173/payment/callback?bookingId=${res.data.bookingId}`, // Frontend return URL
+                    };
+
+                    // Add subaccount if available for split payment
+                    if (busInfo?.chapa_subaccount_id) {
+                        paymentPayload.subaccounts = [
+                            {
+                                id: busInfo.chapa_subaccount_id,
+                            }
+                        ];
+                    }
+
+                    const chapaRes = await axios.post('http://localhost:3000/api/chapa/initialize', paymentPayload, {
+                        headers: { Authorization: `Bearer ${token}` }
+                    });
+
+                    if (chapaRes.data.status === 'success') {
+                        localStorage.setItem('pending_tx_ref', tx_ref);
+                        window.location.href = chapaRes.data.checkout_url;
+                    } else {
+                        toast.error('Failed to initialize payment');
+                    }
+                } catch (chapaError) {
+                    console.error('Chapa Error:', chapaError);
+                    toast.error('Payment initialization failed. Booking saved as pending.');
+                    // Fallback to manual proof or bookings list?
+                    navigate(`/payment-proof/${res.data.bookingId}`);
+                }
+            }
+
         } catch (error) {
             console.error('Booking failed:', error);
             toast.error('Reservation failed. Please try again.');
@@ -157,6 +204,41 @@ const Booking = () => {
                         </div>
                     </div>
 
+                    <div className="mb-8">
+                        <h4 className="text-blue-gray-900 font-bold mb-3">Payment Method</h4>
+                        <div className="flex gap-4">
+                            <label className={`flex-1 p-4 border rounded-xl cursor-pointer transition-all ${paymentMethod === 'manual' ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200' : 'border-gray-200 hover:border-blue-300'}`}>
+                                <div className="flex items-center gap-2 mb-2">
+                                    <input
+                                        type="radio"
+                                        name="payment"
+                                        value="manual"
+                                        checked={paymentMethod === 'manual'}
+                                        onChange={() => setPaymentMethod('manual')}
+                                        className="w-4 h-4 text-blue-600"
+                                    />
+                                    <span className="font-bold text-gray-800">Manual Transfer</span>
+                                </div>
+                                <p className="text-xs text-gray-500 ml-6">Upload receipt manually</p>
+                            </label>
+
+                            <label className={`flex-1 p-4 border rounded-xl cursor-pointer transition-all ${paymentMethod === 'chapa' ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200' : 'border-gray-200 hover:border-blue-300'}`}>
+                                <div className="flex items-center gap-2 mb-2">
+                                    <input
+                                        type="radio"
+                                        name="payment"
+                                        value="chapa"
+                                        checked={paymentMethod === 'chapa'}
+                                        onChange={() => setPaymentMethod('chapa')}
+                                        className="w-4 h-4 text-blue-600"
+                                    />
+                                    <span className="font-bold text-gray-800">Online Payment</span>
+                                </div>
+                                <p className="text-xs text-gray-500 ml-6">Pay via Chapa</p>
+                            </label>
+                        </div>
+                    </div>
+
                     <button
                         onClick={handleReserve}
                         disabled={selected.length === 0}
@@ -165,7 +247,7 @@ const Booking = () => {
                             : 'bg-blue-gray-100 text-blue-gray-300 cursor-not-allowed'
                             }`}
                     >
-                        Review & Reserve
+                        {paymentMethod === 'chapa' ? 'Pay & Reserve' : 'Review & Reserve'}
                     </button>
                     <p className="mt-4 text-center text-xs text-blue-gray-400 font-bold uppercase tracking-widest">
                         Secure SSL Protection Applied
